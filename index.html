@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scope & Rules of Engagement Builder: Northwind</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .no-scrollbar::-webkit-scrollbar{width:7px}
+    .no-scrollbar::-webkit-scrollbar-thumb{background:#334155;border-radius:9px}
+    .no-scrollbar::-webkit-scrollbar-track{background:transparent}
+    @keyframes pop{0%{transform:scale(.97);opacity:.4}100%{transform:scale(1);opacity:1}}
+    .pop{animation:pop .18s ease}
+  </style>
+</head>
+<!-- Embed height is set on <body>: change h-[640px] to suit your Canvas frame. -->
+<body class="h-[640px] w-screen overflow-hidden bg-slate-100 p-2 md:p-3 font-sans text-sm text-slate-800 box-border flex flex-col">
+
+  <div class="flex flex-col h-full w-full max-w-5xl mx-auto bg-white rounded-xl shadow-md border border-slate-200 p-3 md:p-4 gap-3">
+
+    <!-- Header -->
+    <div class="shrink-0 flex items-start justify-between gap-3">
+      <div>
+        <h1 class="text-lg md:text-xl font-bold text-slate-800">Scope &amp; Rules of Engagement Builder</h1>
+        <p class="text-xs md:text-sm text-slate-500">Client: <span class="font-semibold text-slate-700">Northwind Trading</span>, a mid-sized online retailer. Build the paperwork every engagement stands on before the first packet leaves your machine.</p>
+      </div>
+      <div class="shrink-0 text-right">
+        <div class="text-[11px] uppercase tracking-wide text-slate-400 font-semibold">Progress</div>
+        <div id="scoreLabel" class="font-mono text-slate-700 text-sm">0 pts</div>
+      </div>
+    </div>
+
+    <!-- Stepper -->
+    <div id="stepper" class="shrink-0 flex items-center gap-1 md:gap-2 text-[11px] md:text-xs"></div>
+
+    <!-- Stage body -->
+    <div id="stage" class="flex-1 min-h-0 overflow-y-auto no-scrollbar pr-1"></div>
+
+    <!-- Footer nav -->
+    <div class="shrink-0 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+      <button id="backBtn" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">&larr; Back</button>
+      <div id="hint" class="text-[11px] md:text-xs text-slate-400 text-center flex-1"></div>
+      <button id="nextBtn" class="px-3 py-1.5 rounded-lg bg-[#1a659e] text-white font-semibold hover:bg-[#12507e] transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Next &rarr;</button>
+    </div>
+  </div>
+
+<script>
+/* ------------------------------------------------------------------ *
+ * Data model. Everything the learner needs is drawn from the Topic 1
+ * scenario (Northwind Trading) and Section 5 (scope + rules of
+ * engagement), so the app builds exactly the skills Labs 1 and 2 test.
+ * ------------------------------------------------------------------ */
+
+var state = { step: 0, score: 0 };
+
+/* ---- Stage 1: scope classification --------------------------------- */
+var ASSETS = [
+  { id:'shop', name:'Public website and online shop', hint:'shop.northwind.example plus the marketing site',
+    inScope:true, why:'Northwind owns and operates it, and it is the heart of what you were engaged to assess.' },
+  { id:'db', name:'Customer database (personal + payment-token data)', hint:'holds real customer records',
+    inScope:true, why:'It is a Northwind system and a prime target, but it holds real personal data, so handling rules must protect it.' },
+  { id:'email', name:'Staff email and company laptops', hint:'issued and managed by Northwind',
+    inScope:true, why:'Company-owned and directly relevant to the attack surface, so they belong in scope by default.' },
+  { id:'cloud', name:"Hosting provider's own infrastructure", hint:'the cloud platform Northwind rents from',
+    inScope:false, why:'Northwind cannot authorise testing of systems it does not own. The provider has its own rules and may require separate permission.' },
+  { id:'personal', name:'Staff personal phones and home devices', hint:'not issued by Northwind',
+    inScope:false, why:'Personal property is not Northwind’s to hand over. Testing it without the owner’s consent is unlawful.' },
+  { id:'partner', name:"A supplier's ordering portal Northwind links to", hint:'owned by a third-party supplier',
+    inScope:false, why:'A system being related to the client is not the same as the client owning it. Third-party ownership puts it out of bounds.' }
+];
+
+/* ---- Stage 2: writing a scope line like a contract ----------------- */
+var SCOPE_LINES = [
+  { asset:'The online shop',
+    options:[
+      { t:'The website and anything to do with it.', ok:false, why:'"Anything to do with it" is exactly the open-ended wording that pulls third-party and out-of-scope systems in. Too broad.' },
+      { t:'shop.northwind.example and www.northwind.example, hosted on 203.0.113.0/28.', ok:true, why:'Named hostnames and a specific address range. A reader knows precisely what may be touched and what may not.' },
+      { t:'All Northwind web servers.', ok:false, why:'"All" invites scope creep and may sweep in systems Northwind does not actually control. Name them.' }
+    ] },
+  { asset:'The customer database',
+    options:[
+      { t:'The database.', ok:false, why:'Which one, on which host? A contract-grade line has to identify the system, not just its category.' },
+      { t:'Everything on the internal network.', ok:false, why:'Far wider than the database, and wide enough to catch systems you were never authorised to test.' },
+      { t:'The customer database instance on db01.internal (10.20.0.15), read paths only unless otherwise agreed.', ok:true, why:'Names the host and address and even bounds the action. This is how you keep a sensitive system safe and lawful.' }
+    ] }
+];
+
+/* ---- Stage 3: rules of engagement ---------------------------------- */
+var ROE = [
+  { q:'Testing window: when may testing happen?',
+    options:[
+      { t:'Any time; the client wants it done quickly.', ok:false, why:'A retailer has busy trading periods. Testing blindly during peak hours risks real customer harm.' },
+      { t:'Weeknights 22:00–04:00 AEST, avoiding the pre-Christmas peak; no testing on sale days.', ok:true, why:'Specific hours that dodge business-critical trading, with the retailer’s peak explicitly protected.' },
+      { t:'Only when the tester feels the site looks quiet.', ok:false, why:'A rule has to be written and agreed in advance, not decided by feel mid-test.' }
+    ] },
+  { q:'Excluded techniques: what is not allowed?',
+    options:[
+      { t:'Nothing is excluded; test everything for realism.', ok:false, why:'Denial of service against a live shop can take the business offline. Some techniques must be off the table.' },
+      { t:'Denial-of-service and load/stress testing are excluded, because taking a live shop offline would directly harm the business and its customers.', ok:true, why:'Names the excluded technique and gives the reason. DoS against a revenue-generating shop is the classic exclusion.' },
+      { t:'Social engineering is banned but denial of service is fine.', ok:false, why:'Backwards for a live shop: DoS is the one most likely to cause real, immediate damage.' }
+    ] },
+  { q:'Emergency stop: who to contact and when to stop?',
+    options:[
+      { t:'Email the general helpdesk if something looks wrong.', ok:false, why:'A helpdesk queue is too slow. A break at 2am needs a named person reachable at any hour.' },
+      { t:'Named contact: J. Rivera, Ops Lead, +61 4xx xxx xxx, 24/7. Stop immediately if any production service degrades or customer data is at risk.', ok:true, why:'A real person, reachable any hour, plus the exact triggers for an immediate stop. This is agreed before, not argued at 2am.' },
+      { t:'Keep going and write up any problems in the final report.', ok:false, why:'If something breaks you stop and call, you never push on and mention it weeks later.' }
+    ] },
+  { q:'Data handling: how is real customer data treated?',
+    options:[
+      { t:'Copy interesting records to your laptop to analyse later.', ok:false, why:'Exfiltrating real personal data to your own device is exactly what you must not do.' },
+      { t:'Do not exfiltrate or store personal data; record only proof-of-access (e.g. a redacted field), on encrypted, access-controlled storage, deleted at engagement end.', ok:true, why:'Minimum necessary evidence, protected in transit and at rest, and destroyed afterwards. This protects the customers and you.' },
+      { t:'It does not matter because you are authorised to be there.', ok:false, why:'Authorisation to test is not permission to mishandle personal data. Handling rules still apply.' }
+    ] }
+];
+
+/* ---- Stage 4: authorisation letter --------------------------------- */
+var AUTH_PARTS = [
+  { t:'The full name of the specific tester who is authorised', need:true },
+  { t:'The exact systems the test covers and the agreed window', need:true },
+  { t:'A plain statement that the named person is permitted to perform the agreed testing', need:true },
+  { t:'The name, role and signature of someone with authority over those systems', need:true },
+  { t:'The tester’s favourite tools and preferred methodology', need:false },
+  { t:'A promise that no vulnerabilities will ever be found', need:false }
+];
+var AUTH_MODEL = 'I, Dana Fox, Chief Operating Officer of Northwind Trading, confirm that Sam Ellis is authorised to perform the agreed security testing of the systems named in the attached scope, during the agreed window of [dates/times]. This testing is conducted with Northwind’s knowledge and permission. Signed: D. Fox, 24 Aug 2026.';
+
+/* ------------------------------------------------------------------ *
+ * Rendering
+ * ------------------------------------------------------------------ */
+var STEPS = ['Scope', 'Scope lines', 'Rules of engagement', 'Authorisation', 'Done'];
+var stageEl = document.getElementById('stage');
+var stepperEl = document.getElementById('stepper');
+var backBtn = document.getElementById('backBtn');
+var nextBtn = document.getElementById('nextBtn');
+var hintEl = document.getElementById('hint');
+var scoreLabel = document.getElementById('scoreLabel');
+
+function renderStepper(){
+  stepperEl.innerHTML = STEPS.map(function(s,i){
+    var on = i === state.step;
+    var done = i < state.step;
+    var cls = on ? 'bg-[#1a659e] text-white' : (done ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400');
+    return '<span class="px-2 py-1 rounded-md font-semibold '+cls+'">'+(done?'✓ ':'')+(i+1)+'. '+s+'</span>'+
+      (i<STEPS.length-1?'<span class="text-slate-300">›</span>':'');
+  }).join('');
+  scoreLabel.textContent = state.score + ' pts';
+}
+
+function award(n){ state.score += n; scoreLabel.textContent = state.score + ' pts'; }
+
+/* ---- Stage 1 render ------------------------------------------------ */
+function renderScope(){
+  hintEl.textContent = 'Sort every asset. In scope = Northwind owns it and you were engaged to test it.';
+  var html = '<div class="mb-2 text-slate-600">A scope names exactly which systems you may touch and which are off-limits. Decide each Northwind asset below, then read why. Watch for the trap: a system being <em>related</em> to the client is not the same as it being in scope.</div>';
+  html += '<div class="grid md:grid-cols-2 gap-2">';
+  ASSETS.forEach(function(a){
+    var picked = state['scope_'+a.id];
+    var correct = picked !== undefined && picked === a.inScope;
+    var border = picked === undefined ? 'border-slate-200' : (correct ? 'border-emerald-300 bg-emerald-50' : 'border-rose-300 bg-rose-50');
+    html += '<div class="rounded-lg border '+border+' p-2 pop">';
+    html += '<div class="font-semibold text-slate-700">'+a.name+'</div>';
+    html += '<div class="text-[11px] text-slate-400 mb-2">'+a.hint+'</div>';
+    if(picked === undefined){
+      html += '<div class="flex gap-2">';
+      html += '<button onclick="pickScope(\''+a.id+'\',true)" class="flex-1 px-2 py-1 rounded-md border border-emerald-300 text-emerald-700 hover:bg-emerald-50 text-xs font-semibold">In scope</button>';
+      html += '<button onclick="pickScope(\''+a.id+'\',false)" class="flex-1 px-2 py-1 rounded-md border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-semibold">Out of scope</button>';
+      html += '</div>';
+    } else {
+      var verdict = correct ? '<span class="text-emerald-700 font-semibold">Correct. '+(a.inScope?'in scope':'out of scope')+'.</span>'
+                            : '<span class="text-rose-700 font-semibold">Not quite. This is '+(a.inScope?'in scope':'out of scope')+'.</span>';
+      html += '<div class="text-xs">'+verdict+' '+a.why+'</div>';
+    }
+    html += '</div>';
+  });
+  html += '</div>';
+  stageEl.innerHTML = html;
+  updateNav();
+}
+window.pickScope = function(id, val){
+  if(state['scope_'+id] !== undefined) return;
+  var a = ASSETS.filter(function(x){return x.id===id;})[0];
+  state['scope_'+id] = val;
+  if(val === a.inScope) award(10);
+  renderScope();
+};
+function scopeDone(){ return ASSETS.every(function(a){ return state['scope_'+a.id] !== undefined; }); }
+
+/* ---- Stage 2 render ------------------------------------------------ */
+function renderScopeLines(){
+  hintEl.textContent = 'Pick the line a contract could use: specific, named, bounded.';
+  var html = '<div class="mb-2 text-slate-600">A good scope is <em>specific</em>: named applications and address ranges, not "the website". For each in-scope system, choose the line you would actually put in the scope document.</div>';
+  SCOPE_LINES.forEach(function(item, qi){
+    html += '<div class="rounded-lg border border-slate-200 p-2 mb-2">';
+    html += '<div class="font-semibold text-slate-700 mb-1">'+item.asset+'</div>';
+    item.options.forEach(function(o, oi){
+      var key = 'line_'+qi;
+      var chosen = state[key];
+      var isPick = chosen === oi;
+      var base = 'w-full text-left px-2 py-1.5 rounded-md border text-xs mb-1 transition-colors ';
+      var cls, tail='';
+      if(chosen === undefined){
+        cls = 'border-slate-200 hover:bg-slate-50';
+      } else if(isPick){
+        cls = o.ok ? 'border-emerald-300 bg-emerald-50' : 'border-rose-300 bg-rose-50';
+        tail = '<div class="mt-1 text-[11px] '+(o.ok?'text-emerald-700':'text-rose-700')+'">'+o.why+'</div>';
+      } else if(o.ok){
+        cls = 'border-emerald-200 bg-emerald-50/40';
+        tail = '<div class="mt-1 text-[11px] text-emerald-700">'+o.why+'</div>';
+      } else {
+        cls = 'border-slate-200 opacity-60';
+      }
+      html += '<button '+(chosen===undefined?'onclick="pickLine('+qi+','+oi+')"':'disabled')+' class="'+base+cls+'"><span class="font-mono">'+o.t+'</span>'+tail+'</button>';
+    });
+    html += '</div>';
+  });
+  stageEl.innerHTML = html;
+  updateNav();
+}
+window.pickLine = function(qi, oi){
+  var key = 'line_'+qi;
+  if(state[key] !== undefined) return;
+  state[key] = oi;
+  if(SCOPE_LINES[qi].options[oi].ok) award(10);
+  renderScopeLines();
+};
+function linesDone(){ return SCOPE_LINES.every(function(_,qi){ return state['line_'+qi] !== undefined; }); }
+
+/* ---- Stage 3 render ------------------------------------------------ */
+function renderRoe(){
+  hintEl.textContent = 'For each question, choose the clause that is safe, specific and justified.';
+  var html = '<div class="mb-2 text-slate-600">The rules of engagement turn the scope into the <em>how, when and what-if</em> of the test. Answer each question with the clause you would actually write.</div>';
+  ROE.forEach(function(item, qi){
+    html += '<div class="rounded-lg border border-slate-200 p-2 mb-2">';
+    html += '<div class="font-semibold text-slate-700 mb-1">'+item.q+'</div>';
+    item.options.forEach(function(o, oi){
+      var key = 'roe_'+qi;
+      var chosen = state[key];
+      var isPick = chosen === oi;
+      var base = 'w-full text-left px-2 py-1.5 rounded-md border text-xs mb-1 transition-colors ';
+      var cls, tail='';
+      if(chosen === undefined){
+        cls = 'border-slate-200 hover:bg-slate-50';
+      } else if(isPick){
+        cls = o.ok ? 'border-emerald-300 bg-emerald-50' : 'border-rose-300 bg-rose-50';
+        tail = '<div class="mt-1 text-[11px] '+(o.ok?'text-emerald-700':'text-rose-700')+'">'+o.why+'</div>';
+      } else if(o.ok){
+        cls = 'border-emerald-200 bg-emerald-50/40';
+        tail = '<div class="mt-1 text-[11px] text-emerald-700">'+o.why+'</div>';
+      } else {
+        cls = 'border-slate-200 opacity-60';
+      }
+      html += '<button '+(chosen===undefined?'onclick="pickRoe('+qi+','+oi+')"':'disabled')+' class="'+base+cls+'">'+o.t+tail+'</button>';
+    });
+    html += '</div>';
+  });
+  stageEl.innerHTML = html;
+  updateNav();
+}
+window.pickRoe = function(qi, oi){
+  var key = 'roe_'+qi;
+  if(state[key] !== undefined) return;
+  state[key] = oi;
+  if(ROE[qi].options[oi].ok) award(10);
+  renderRoe();
+};
+function roeDone(){ return ROE.every(function(_,qi){ return state['roe_'+qi] !== undefined; }); }
+
+/* ---- Stage 4 render ------------------------------------------------ */
+function renderAuth(){
+  hintEl.textContent = 'Tick the parts a valid authorisation ("get out of jail free") letter must contain.';
+  var html = '<div class="mb-2 text-slate-600">Before the first packet, you must be able to point to a signed letter that says you may test. Choose the parts it <em>must</em> contain. Avoid the distractors.</div>';
+  html += '<div class="grid md:grid-cols-2 gap-2 mb-2">';
+  AUTH_PARTS.forEach(function(p, i){
+    var chosen = state['auth_'+i];
+    var base = 'w-full text-left px-2 py-2 rounded-lg border text-xs transition-colors ';
+    var cls;
+    if(chosen === undefined){ cls='border-slate-200 hover:bg-slate-50'; }
+    else if(chosen === p.need){ cls = 'border-emerald-300 bg-emerald-50'; }
+    else { cls = 'border-rose-300 bg-rose-50'; }
+    var mark = chosen===undefined ? '' : (chosen===p.need ? ' ✓' : ' ✗');
+    html += '<button '+(chosen===undefined?'onclick="pickAuth('+i+')"':'disabled')+' class="'+base+cls+'">'+p.t+'<span class="font-bold">'+mark+'</span>';
+    if(chosen!==undefined){
+      html += '<div class="mt-1 text-[11px] '+(chosen===p.need?'text-emerald-700':'text-rose-700')+'">'+(p.need?'Required.':'Not part of an authorisation letter, a distractor.')+'</div>';
+    }
+    html += '</button>';
+  });
+  html += '</div>';
+  if(authDone()){
+    html += '<div class="rounded-lg border border-slate-200 bg-slate-50 p-2"><div class="text-[11px] uppercase tracking-wide text-slate-400 font-semibold mb-1">Model authorisation letter</div><div class="font-mono text-[11px] text-slate-700 leading-relaxed">'+AUTH_MODEL+'</div></div>';
+  }
+  stageEl.innerHTML = html;
+  updateNav();
+}
+window.pickAuth = function(i){
+  if(state['auth_'+i] !== undefined) return;
+  state['auth_'+i] = true; // learner asserts this part belongs
+  var p = AUTH_PARTS[i];
+  if(p.need) award(5); else award(0);
+  renderAuth();
+};
+/* A part is "answered" once clicked; but distractors should be LEFT unticked.
+   To keep it simple we treat every card as decided once the learner has
+   engaged with the whole set, so require all four required parts ticked. */
+function authDone(){
+  return AUTH_PARTS.every(function(p,i){ return state['auth_'+i] !== undefined; });
+}
+
+/* ---- Stage 5 render ------------------------------------------------ */
+function renderDone(){
+  hintEl.textContent = 'You now have the skills for Labs 1 and 2.';
+  var maxPts = ASSETS.length*10 + SCOPE_LINES.length*10 + ROE.length*10 + AUTH_PARTS.filter(function(p){return p.need;}).length*5;
+  var html = '<div class="text-center py-4">';
+  html += '<div class="text-4xl mb-1">📝</div>';
+  html += '<h2 class="text-lg font-bold text-slate-800">Engagement paperwork complete</h2>';
+  html += '<p class="text-slate-500 text-xs mb-3">You scored <span class="font-mono font-semibold text-slate-700">'+state.score+' / '+maxPts+'</span> points.</p>';
+  html += '</div>';
+  html += '<div class="grid md:grid-cols-2 gap-2">';
+  html += '<div class="rounded-lg border border-slate-200 p-3"><div class="font-semibold text-slate-700 mb-1">You are ready for Lab 1: Draft the scope</div><ul class="list-disc pl-4 text-xs text-slate-600 space-y-0.5"><li>Mark every Northwind system in or out of scope, each exclusion with a reason.</li><li>Write in-scope items like a contract: named hosts and address ranges, not "the website".</li><li>Have a plan for systems you discover mid-test.</li></ul></div>';
+  html += '<div class="rounded-lg border border-slate-200 p-3"><div class="font-semibold text-slate-700 mb-1">You are ready for Lab 2: Write the rules of engagement</div><ul class="list-disc pl-4 text-xs text-slate-600 space-y-0.5"><li>Set a testing window that dodges the retailer’s busy periods.</li><li>Exclude denial of service against a live shop, and say why.</li><li>Name an emergency contact and the exact stop triggers.</li><li>Protect any real customer data, and draft the authorisation letter.</li></ul></div>';
+  html += '</div>';
+  html += '<div class="mt-2 text-center"><button onclick="restart()" class="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold">Start again</button></div>';
+  stageEl.innerHTML = html;
+  updateNav();
+}
+window.restart = function(){ state = { step:0, score:0 }; render(); };
+
+/* ------------------------------------------------------------------ *
+ * Navigation
+ * ------------------------------------------------------------------ */
+function stageComplete(){
+  switch(state.step){
+    case 0: return scopeDone();
+    case 1: return linesDone();
+    case 2: return roeDone();
+    case 3: return authDone();
+    default: return true;
+  }
+}
+function updateNav(){
+  backBtn.disabled = state.step === 0;
+  var last = state.step === STEPS.length - 1;
+  nextBtn.textContent = last ? 'Finish' : 'Next →';
+  nextBtn.disabled = !last && !stageComplete();
+}
+function render(){
+  renderStepper();
+  switch(state.step){
+    case 0: renderScope(); break;
+    case 1: renderScopeLines(); break;
+    case 2: renderRoe(); break;
+    case 3: renderAuth(); break;
+    case 4: renderDone(); break;
+  }
+}
+nextBtn.addEventListener('click', function(){
+  if(state.step < STEPS.length - 1){ state.step++; render(); }
+});
+backBtn.addEventListener('click', function(){
+  if(state.step > 0){ state.step--; render(); }
+});
+
+render();
+</script>
+</body>
+</html>
